@@ -36,7 +36,8 @@ GateGuard_PrepareConnect((sockaddr_in*)&m_addr, GATEGUARD_LICENSE);
 > **IP Gizliliği Notu (Pack / `serverinfo.py`):** İstemci pack dosyalarınızdaki gerçek sunucu IP adresini tamamen kaldırıp yerine `8.8.8.8` gibi rastgele bir IP yazabilirsiniz. `GateGuard_PrepareConnect` bağlantı anında hedef IP'yi otomatik olarak en düşük pingli GateGuard ön sunucusuna yönlendirir; böylece gerçek sunucu IP'niz pack içinde hiç yer almaz.
 
 ### 3. (İsteğe Bağlı) Gerçek Oyuncu IP İletimi
-Oyun sunucunuzun (ban, log ve GM IP kontrolleri için) oyuncuların gerçek IP adreslerini görmesini istiyorsanız [`examples/metin2/REAL_IP_DESC_GUIDE.md`](examples/metin2/REAL_IP_DESC_GUIDE.md) rehberindeki 3 adımı uygulayın.
+- **Proxy Protocol v2 Destekli Sunucular (Eklenti Gerekmez):** Standart **Proxy Protocol v2** desteği bulunan oyun sunucuları ve servislerde (Minecraft/Velocity, Nginx, HAProxy vb.) sunucu koduna hiçbir eklenti veya değişiklik yapmadan gerçek kullanıcı IP adresleri doğrudan iletilir.
+- **Özel Oyun Çekirdekleri (Metin2 Örneği):** Proxy Protocol v2 desteği olmayan özel sunucularda (ban, log ve GM IP kontrolleri için) [`examples/metin2/REAL_IP_DESC_GUIDE.md`](examples/metin2/REAL_IP_DESC_GUIDE.md) rehberindeki 3 adımı uygulamanız yeterlidir.
 
 ---
 
