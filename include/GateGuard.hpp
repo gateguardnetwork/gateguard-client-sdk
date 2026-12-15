@@ -33,7 +33,7 @@
 #pragma comment(lib, "wininet.lib")
 #pragma comment(lib, "advapi32.lib")
 
-// Musteri API ayarlari (Kendi ozel path ve X-GG-Key degerlerinizi GateGuard ekibinden alip projenizde #define edin)
+// Required per-customer configuration (request your values from GateGuard and #define before including, or edit here)
 #ifndef GG_API_HOST
 #define GG_API_HOST "api.gateguardnetwork.com"
 #endif
@@ -42,6 +42,9 @@
 #endif
 #ifndef GG_CLIENT_KEY
 #define GG_CLIENT_KEY "YOUR_CUSTOMER_API_KEY"
+#endif
+#ifndef GG_USER_AGENT
+#define GG_USER_AGENT "YOUR_USER_AGENT"
 #endif
 
 template <size_t N, uint8_t K>
@@ -193,7 +196,7 @@ inline bool GG_DiscoverAndSeed() {
     GG_State& s = GG_S();
     if (!s.has_token) return false;
 
-    GG_OBF_DECODE(ua, "GateGuardM2");
+    GG_OBF_DECODE(ua, GG_USER_AGENT);
     GG_OBF_DECODE(host, GG_API_HOST);
     GG_OBF_DECODE(path, GG_API_PATH);
     GG_OBF_DECODE(hdr, "X-GG-Key: " GG_CLIENT_KEY "\r\n");
@@ -236,7 +239,6 @@ inline bool GG_DiscoverAndSeed() {
     char* cur = strstr(resp, "\r\n\r\n"); cur = cur ? (cur + 4) : resp;
     while (*cur == ' ' || *cur == '\r' || *cur == '\n') cur++;
 
-    // 1. Satir: 32 hex dyn_key (varsa parse et)
     char keyHex[33] = {};
     int kLen = 0;
     while (kLen < 32 && GG_IsHexChar(cur[kLen])) {
@@ -252,7 +254,6 @@ inline bool GG_DiscoverAndSeed() {
         s.dyn_key[1] = 0;
     }
 
-    // 2. Satir: 8-hex kalkan IP listesi
     uint32_t rawIps[16]; int rawCount = 0;
     while (*cur && rawCount < 16) {
         while (*cur == ' ' || *cur == '\r' || *cur == '\n' || *cur == ',') cur++;
@@ -342,7 +343,6 @@ inline bool GateGuard_PrepareConnect(sockaddr_in* targetAddr, const char* licens
 
     if (GG_TryAllShields(targetAddr)) return true;
 
-    // Tum kalkanlar yanitsiz kaldiysa (IP degisimi veya havuz yenileme): 1 kez taze dyn_key + havuz cek
     if (GG_DiscoverAndSeed()) {
         return GG_TryAllShields(targetAddr);
     }
