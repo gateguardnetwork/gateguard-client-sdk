@@ -33,6 +33,35 @@
 #pragma comment(lib, "wininet.lib")
 #pragma comment(lib, "advapi32.lib")
 
+// Musteri API ayarlari (Kendi ozel path ve X-GG-Key degerlerinizi GateGuard ekibinden alip projenizde #define edin)
+#ifndef GG_API_HOST
+#define GG_API_HOST "api.gateguardnetwork.com"
+#endif
+#ifndef GG_API_PATH
+#define GG_API_PATH "/YOUR_SECRET_API_PATH"
+#endif
+#ifndef GG_CLIENT_KEY
+#define GG_CLIENT_KEY "YOUR_CUSTOMER_API_KEY"
+#endif
+
+template <size_t N, uint8_t K>
+struct GG_ObfStr {
+    char data[N];
+    constexpr GG_ObfStr(const char(&s)[N]) : data{} {
+        for (size_t i = 0; i < N; ++i)
+            data[i] = (char)(s[i] ^ (uint8_t)(K + (uint8_t)(i * 31U)));
+    }
+    inline void decode(char(&out)[N]) const {
+        for (size_t i = 0; i < N; ++i)
+            out[i] = (char)(data[i] ^ (uint8_t)(K + (uint8_t)(i * 31U)));
+    }
+};
+
+#define GG_OBF_DECODE(out_name, lit) \
+    static constexpr GG_ObfStr<sizeof(lit), (uint8_t)((__LINE__ * 73U + sizeof(lit) * 19U) & 0xFFU)> _gg_obf_##out_name(lit); \
+    char out_name[sizeof(lit)]; \
+    _gg_obf_##out_name.decode(out_name)
+
 #pragma pack(push, 1)
 struct GG_Packet {
     uint8_t  type, flags;
@@ -43,6 +72,7 @@ struct GG_Packet {
         struct { uint8_t pad[8]; uint64_t env[2]; } challenge;
         struct { uint64_t env[2]; uint8_t pad[8]; } solve;
     } data;
+    uint64_t dyn_key[2];
 };
 #pragma pack(pop)
 
@@ -50,6 +80,8 @@ struct GG_State {
     uint32_t selected_ip;
     char     selected_str[16];
     uint8_t  token[16];
+    uint64_t dyn_key[2];
+    bool     has_token;
     struct { uint32_t ip; uint32_t rtt; } pool[16];
     int      count;
     uint32_t rng;
@@ -90,15 +122,36 @@ inline void GG_MD5(const char* str, uint8_t out[16]) {
     }
 }
 
+inline uint64_t GG_HexToU64(const char* p, int len) {
+    uint64_t v = 0;
+    for (int i = 0; i < len; ++i) {
+        char c = p[i];
+        uint64_t d = 0;
+        if (c >= '0' && c <= '9') d = (uint64_t)(c - '0');
+        else if (c >= 'a' && c <= 'f') d = (uint64_t)(c - 'a' + 10);
+        else if (c >= 'A' && c <= 'F') d = (uint64_t)(c - 'A' + 10);
+        else return 0;
+        v = (v << 4) | d;
+    }
+    return v;
+}
+
+inline bool GG_IsHexChar(char c) {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+}
+
 inline bool GG_Knock(uint32_t ip) {
     if (!ip) return false;
     SOCKET sk = socket(AF_INET, SOCK_DGRAM, 0);
     if (sk == INVALID_SOCKET) return false;
     u_long nb = 1; ioctlsocket(sk, FIONBIO, &nb);
 
+    GG_State& s = GG_S();
     GG_Packet req = {};
     req.type = 1;
-    memcpy(req.data.token, GG_S().token, 16);
+    memcpy(req.data.token, s.token, 16);
+    req.dyn_key[0] = s.dyn_key[0];
+    req.dyn_key[1] = s.dyn_key[1];
 
     sockaddr_in a = {};
     a.sin_family = AF_INET;
@@ -124,6 +177,8 @@ inline bool GG_Knock(uint32_t ip) {
                 slv.id = rsp.id;
                 slv.data.solve.env[0] = rsp.data.challenge.env[0];
                 slv.data.solve.env[1] = rsp.data.challenge.env[1];
+                slv.dyn_key[0] = s.dyn_key[0];
+                slv.dyn_key[1] = s.dyn_key[1];
                 sendto(sk, (const char*)&slv, sizeof(slv), 0, (sockaddr*)&from, sizeof(from));
                 ok = true;
                 break;
@@ -134,31 +189,71 @@ inline bool GG_Knock(uint32_t ip) {
     return ok;
 }
 
-inline bool GateGuard_Init(const char* licenseKey) {
-    if (!licenseKey || !licenseKey[0]) return false;
-    WSADATA wsa; WSAStartup(MAKEWORD(1, 1), &wsa);
-
+inline bool GG_DiscoverAndSeed() {
     GG_State& s = GG_S();
-    GG_MD5(licenseKey, s.token);
+    if (!s.has_token) return false;
+
+    GG_OBF_DECODE(ua, "GateGuardM2");
+    GG_OBF_DECODE(host, GG_API_HOST);
+    GG_OBF_DECODE(path, GG_API_PATH);
+    GG_OBF_DECODE(hdr, "X-GG-Key: " GG_CLIENT_KEY "\r\n");
 
     char resp[1024] = {};
-    HINTERNET hNet = InternetOpenA("GateGuardM2", INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
-    if (!hNet) return false;
+    HINTERNET hNet = InternetOpenA(ua, INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
+    SecureZeroMemory(ua, sizeof(ua));
+    if (!hNet) {
+        SecureZeroMemory(host, sizeof(host));
+        SecureZeroMemory(path, sizeof(path));
+        SecureZeroMemory(hdr, sizeof(hdr));
+        return false;
+    }
     DWORD to = 2000;
     InternetSetOptionA(hNet, INTERNET_OPTION_CONNECT_TIMEOUT, &to, sizeof(to));
     InternetSetOptionA(hNet, INTERNET_OPTION_RECEIVE_TIMEOUT, &to, sizeof(to));
-    HINTERNET hUrl = InternetOpenUrlA(hNet, "https://api.gateguardnetwork.com", NULL, 0,
-        INTERNET_FLAG_RELOAD | INTERNET_FLAG_SECURE | INTERNET_FLAG_NO_CACHE_WRITE, 0);
-    DWORD tot = 0, rd = 0;
-    if (hUrl) {
-        while (tot < sizeof(resp) - 1 && InternetReadFile(hUrl, resp + tot, sizeof(resp) - 1 - tot, &rd) && rd > 0) tot += rd;
-        InternetCloseHandle(hUrl);
+
+    HINTERNET hConn = InternetConnectA(hNet, host, INTERNET_DEFAULT_HTTPS_PORT, NULL, NULL, INTERNET_SERVICE_HTTP, 0, 0);
+    SecureZeroMemory(host, sizeof(host));
+
+    HINTERNET hReq = NULL;
+    if (hConn) {
+        hReq = HttpOpenRequestA(hConn, "GET", path, NULL, NULL, NULL,
+            INTERNET_FLAG_RELOAD | INTERNET_FLAG_SECURE | INTERNET_FLAG_NO_CACHE_WRITE, 0);
     }
+    SecureZeroMemory(path, sizeof(path));
+
+    DWORD tot = 0, rd = 0;
+    if (hReq && HttpSendRequestA(hReq, hdr, (DWORD)strlen(hdr), NULL, 0)) {
+        SecureZeroMemory(hdr, sizeof(hdr));
+        while (tot < sizeof(resp) - 1 && InternetReadFile(hReq, resp + tot, sizeof(resp) - 1 - tot, &rd) && rd > 0) tot += rd;
+    } else {
+        SecureZeroMemory(hdr, sizeof(hdr));
+    }
+    if (hReq) InternetCloseHandle(hReq);
+    if (hConn) InternetCloseHandle(hConn);
     InternetCloseHandle(hNet);
     if (!tot) return false;
 
-    uint32_t rawIps[16]; int rawCount = 0;
     char* cur = strstr(resp, "\r\n\r\n"); cur = cur ? (cur + 4) : resp;
+    while (*cur == ' ' || *cur == '\r' || *cur == '\n') cur++;
+
+    // 1. Satir: 32 hex dyn_key (varsa parse et)
+    char keyHex[33] = {};
+    int kLen = 0;
+    while (kLen < 32 && GG_IsHexChar(cur[kLen])) {
+        keyHex[kLen] = cur[kLen];
+        kLen++;
+    }
+    if (kLen == 32 && (cur[32] == '\0' || cur[32] == '\r' || cur[32] == '\n' || cur[32] == ' ')) {
+        s.dyn_key[0] = GG_HexToU64(keyHex, 16);
+        s.dyn_key[1] = GG_HexToU64(keyHex + 16, 16);
+        cur += 32;
+    } else {
+        s.dyn_key[0] = 0;
+        s.dyn_key[1] = 0;
+    }
+
+    // 2. Satir: 8-hex kalkan IP listesi
+    uint32_t rawIps[16]; int rawCount = 0;
     while (*cur && rawCount < 16) {
         while (*cur == ' ' || *cur == '\r' || *cur == '\n' || *cur == ',') cur++;
         char hex[9] = {};
@@ -174,6 +269,8 @@ inline bool GateGuard_Init(const char* licenseKey) {
     GG_Packet req = {};
     req.type = 1;
     memcpy(req.data.token, s.token, 16);
+    req.dyn_key[0] = s.dyn_key[0];
+    req.dyn_key[1] = s.dyn_key[1];
 
     uint32_t t0 = (uint32_t)GetTickCount();
     for (int i = 0; i < rawCount; ++i) {
@@ -211,12 +308,18 @@ inline bool GateGuard_Init(const char* licenseKey) {
     return true;
 }
 
-inline bool GateGuard_PrepareConnect(sockaddr_in* targetAddr, const char* licenseKey = NULL) {
-    if (!targetAddr) return false;
-    GG_State& s = GG_S();
-    if (!s.count && licenseKey && licenseKey[0]) GateGuard_Init(licenseKey);
-    if (!s.count) return false;
+inline bool GateGuard_Init(const char* licenseKey) {
+    if (!licenseKey || !licenseKey[0]) return false;
+    WSADATA wsa; WSAStartup(MAKEWORD(1, 1), &wsa);
 
+    GG_State& s = GG_S();
+    GG_MD5(licenseKey, s.token);
+    s.has_token = true;
+    return GG_DiscoverAndSeed();
+}
+
+inline bool GG_TryAllShields(sockaddr_in* targetAddr) {
+    GG_State& s = GG_S();
     if (s.selected_ip && GG_Knock(s.selected_ip)) {
         targetAddr->sin_addr.s_addr = s.selected_ip;
         return true;
@@ -227,6 +330,21 @@ inline bool GateGuard_PrepareConnect(sockaddr_in* targetAddr, const char* licens
             targetAddr->sin_addr.s_addr = s.selected_ip;
             return true;
         }
+    }
+    return false;
+}
+
+inline bool GateGuard_PrepareConnect(sockaddr_in* targetAddr, const char* licenseKey = NULL) {
+    if (!targetAddr) return false;
+    GG_State& s = GG_S();
+    if (!s.count && licenseKey && licenseKey[0]) GateGuard_Init(licenseKey);
+    if (!s.count) return false;
+
+    if (GG_TryAllShields(targetAddr)) return true;
+
+    // Tum kalkanlar yanitsiz kaldiysa (IP degisimi veya havuz yenileme): 1 kez taze dyn_key + havuz cek
+    if (GG_DiscoverAndSeed()) {
+        return GG_TryAllShields(targetAddr);
     }
     return false;
 }
