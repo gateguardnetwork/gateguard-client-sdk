@@ -19,16 +19,13 @@ Open-source, single-header client integration SDK for the **GateGuard Network** 
 
 ## Hızlı Kurulum (C++ / Metin2 Örneği)
 
-### 1. Dosyayı Ekleyin
-[`include/GateGuard.hpp`](include/GateGuard.hpp) dosyasını istemci kaynak kodunuzda `EterLib/` (veya kendi include dizininiz) içine kopyalayın.
+### 1. Dosyayı Ekleyin & API Bilgilerini Girin
+[`include/GateGuard.hpp`](include/GateGuard.hpp) dosyasını istemci kaynak kodunuzda `EterLib/` (veya kendi include dizininiz) içine kopyalayın ve dosyanın en üstündeki `GG_API_PATH`, `GG_CLIENT_KEY`, `GG_USER_AGENT` değerlerini GateGuard'dan aldığınız bilgilerle güncelleyin.
 
 ### 2. Bağlantı Bloğunu Güncelleyin
 [`examples/metin2/NetStream_Connect.cpp`](examples/metin2/NetStream_Connect.cpp) örneğindeki gibi `CNetworkStream::Connect` öncesinde `GateGuard_PrepareConnect` çağrısını ekleyin:
 
 ```cpp
-#define GG_API_PATH   "/YOUR_SECRET_API_PATH"
-#define GG_CLIENT_KEY "YOUR_CUSTOMER_API_KEY"
-#define GG_USER_AGENT "YOUR_USER_AGENT"
 #include "GateGuard.hpp"
 #define GATEGUARD_LICENSE "YOUR_LICENSE_KEY"
 
@@ -57,10 +54,9 @@ if (!GateGuard_PrepareConnect((sockaddr_in*)&m_addr, GATEGUARD_LICENSE)) {
 
 ## Quick Start (English)
 
-1. Drop [`include/GateGuard.hpp`](include/GateGuard.hpp) into your client source directory.
-2. Define your `GG_API_PATH`, `GG_CLIENT_KEY`, and `GG_USER_AGENT` values (from GateGuard) before `#include "GateGuard.hpp"`.
-3. Call `if (!GateGuard_PrepareConnect((sockaddr_in*)&targetAddr, "YOUR_LICENSE_KEY")) return false;` right before `connect()`.
-4. Optionally enable Real-IP delivery (8-byte GGRI header or standard Proxy Protocol v2) — see [`examples/metin2/REAL_IP_DESC_GUIDE.md`](examples/metin2/REAL_IP_DESC_GUIDE.md).
+1. Drop [`include/GateGuard.hpp`](include/GateGuard.hpp) into your client source directory and set your `GG_API_PATH`, `GG_CLIENT_KEY`, and `GG_USER_AGENT` values at the top of `GateGuard.hpp`.
+2. Call `if (!GateGuard_PrepareConnect((sockaddr_in*)&targetAddr, "YOUR_LICENSE_KEY")) return false;` right before `connect()`.
+3. Optionally enable Real-IP delivery (8-byte GGRI header or standard Proxy Protocol v2) — see [`examples/metin2/REAL_IP_DESC_GUIDE.md`](examples/metin2/REAL_IP_DESC_GUIDE.md).
 
 ---
 
