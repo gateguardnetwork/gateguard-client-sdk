@@ -85,9 +85,26 @@ struct GG_State {
     uint8_t  token[16];
     uint64_t dyn_key[2];
     bool     has_token;
-    struct { uint32_t ip; uint32_t rtt; } pool[16];
+    struct { uint32_t ip; uint32_t rtt; } pool[32];
     int      count;
     uint32_t rng;
+};
+
+struct GG_Lock {
+    CRITICAL_SECTION cs;
+    GG_Lock() { InitializeCriticalSection(&cs); }
+    ~GG_Lock() { DeleteCriticalSection(&cs); }
+};
+
+inline GG_Lock& GG_L() {
+    static GG_Lock l;
+    return l;
+}
+
+struct GG_Guard {
+    CRITICAL_SECTION* pcs;
+    GG_Guard() : pcs(&GG_L().cs) { EnterCriticalSection(pcs); }
+    ~GG_Guard() { LeaveCriticalSection(pcs); }
 };
 
 inline GG_State& GG_S() {
@@ -254,12 +271,23 @@ inline bool GG_DiscoverAndSeed() {
         s.dyn_key[1] = 0;
     }
 
-    uint32_t rawIps[16]; int rawCount = 0;
-    while (*cur && rawCount < 16) {
+    uint32_t rawIps[32]; int rawCount = 0; int seenCount = 0;
+    uint32_t ipMask = (uint32_t)s.dyn_key[0];
+    while (*cur) {
         while (*cur == ' ' || *cur == '\r' || *cur == '\n' || *cur == ',') cur++;
+        if (!*cur) break;
         char hex[9] = {};
         for (int i = 0; i < 8 && *cur && *cur != ',' && *cur != ' ' && *cur != '\r' && *cur != '\n'; ++i) hex[i] = *cur++;
-        if (strlen(hex) == 8) rawIps[rawCount++] = htonl((uint32_t)strtoul(hex, NULL, 16) ^ 0x9D8B7A44U);
+        if (strlen(hex) == 8) {
+            uint32_t ip = htonl((uint32_t)strtoul(hex, NULL, 16) ^ ipMask);
+            if (rawCount < 32) {
+                rawIps[rawCount++] = ip;
+            } else {
+                uint32_t r = GG_Rand() % (uint32_t)(seenCount + 1);
+                if (r < 32U) rawIps[r] = ip;
+            }
+            seenCount++;
+        }
     }
     if (!rawCount) return false;
 
@@ -287,7 +315,7 @@ inline bool GG_DiscoverAndSeed() {
         timeval tv = { 0, 10000 };
         if (select(0, &rs, NULL, NULL, &tv) > 0) {
             GG_Packet rsp; sockaddr_in from; int flen = sizeof(from);
-            while (s.count < 16 && recvfrom(sk, (char*)&rsp, sizeof(rsp), 0, (sockaddr*)&from, &flen) >= (int)sizeof(GG_Packet)) {
+            while (s.count < 32 && recvfrom(sk, (char*)&rsp, sizeof(rsp), 0, (sockaddr*)&from, &flen) >= (int)sizeof(GG_Packet)) {
                 if (rsp.type != 2) continue;
                 uint32_t ip = from.sin_addr.s_addr;
                 bool dup = false;
@@ -311,7 +339,9 @@ inline bool GG_DiscoverAndSeed() {
 
 inline bool GateGuard_Init(const char* licenseKey) {
     if (!licenseKey || !licenseKey[0]) return false;
-    WSADATA wsa; WSAStartup(MAKEWORD(1, 1), &wsa);
+    GG_Guard _gg_lock;
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return false;
 
     GG_State& s = GG_S();
     GG_MD5(licenseKey, s.token);
@@ -337,6 +367,7 @@ inline bool GG_TryAllShields(sockaddr_in* targetAddr) {
 
 inline bool GateGuard_PrepareConnect(sockaddr_in* targetAddr, const char* licenseKey = NULL) {
     if (!targetAddr) return false;
+    GG_Guard _gg_lock;
     GG_State& s = GG_S();
     if (!s.count && licenseKey && licenseKey[0]) GateGuard_Init(licenseKey);
     if (!s.count) return false;
@@ -355,6 +386,7 @@ inline const char* GateGuard_OpenShield(const char* licenseKey = NULL) {
 }
 
 inline const char* GateGuard_GetActiveIP() {
+    GG_Guard _gg_lock;
     return GG_S().selected_str;
 }
 
