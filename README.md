@@ -26,11 +26,18 @@ Open-source, single-header client integration SDK for the **GateGuard Network** 
 [`examples/metin2/NetStream_Connect.cpp`](examples/metin2/NetStream_Connect.cpp) örneğindeki gibi `CNetworkStream::Connect` öncesinde `GateGuard_PrepareConnect` çağrısını ekleyin:
 
 ```cpp
+#define GG_API_PATH   "/YOUR_SECRET_API_PATH"
+#define GG_CLIENT_KEY "YOUR_CUSTOMER_API_KEY"
+#define GG_USER_AGENT "YOUR_USER_AGENT"
 #include "GateGuard.hpp"
 #define GATEGUARD_LICENSE "YOUR_LICENSE_KEY"
 
-// Inside CNetworkStream::Connect:
-GateGuard_PrepareConnect((sockaddr_in*)&m_addr, GATEGUARD_LICENSE);
+// Inside CNetworkStream::Connect (fail-closed):
+if (!GateGuard_PrepareConnect((sockaddr_in*)&m_addr, GATEGUARD_LICENSE)) {
+    Clear();
+    OnConnectFailure();
+    return false;
+}
 ```
 
 > **IP Gizliliği Notu (Pack / `serverinfo.py`):** İstemci pack dosyalarınızdaki gerçek sunucu IP adresini tamamen kaldırıp yerine `8.8.8.8` gibi rastgele bir IP yazabilirsiniz. `GateGuard_PrepareConnect` bağlantı anında hedef IP'yi otomatik olarak en düşük pingli GateGuard ön sunucusuna yönlendirir; böylece gerçek sunucu IP'niz pack içinde hiç yer almaz.
@@ -51,8 +58,9 @@ GateGuard_PrepareConnect((sockaddr_in*)&m_addr, GATEGUARD_LICENSE);
 ## Quick Start (English)
 
 1. Drop [`include/GateGuard.hpp`](include/GateGuard.hpp) into your client source directory.
-2. Call `GateGuard_PrepareConnect((sockaddr_in*)&targetAddr, "YOUR_LICENSE_KEY");` right before `connect()`.
-3. Optionally enable Real-IP delivery (8-byte GGRI header or standard Proxy Protocol v2) — see [`examples/metin2/REAL_IP_DESC_GUIDE.md`](examples/metin2/REAL_IP_DESC_GUIDE.md).
+2. Define your `GG_API_PATH`, `GG_CLIENT_KEY`, and `GG_USER_AGENT` values (from GateGuard) before `#include "GateGuard.hpp"`.
+3. Call `if (!GateGuard_PrepareConnect((sockaddr_in*)&targetAddr, "YOUR_LICENSE_KEY")) return false;` right before `connect()`.
+4. Optionally enable Real-IP delivery (8-byte GGRI header or standard Proxy Protocol v2) — see [`examples/metin2/REAL_IP_DESC_GUIDE.md`](examples/metin2/REAL_IP_DESC_GUIDE.md).
 
 ---
 
