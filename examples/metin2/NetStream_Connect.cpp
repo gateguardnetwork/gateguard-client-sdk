@@ -1,11 +1,8 @@
 // Example: Metin2 Client -> client/Srcs/Client/EterLib/NetStream.cpp
-// 1. Copy include/GateGuard.hpp into client/Srcs/Client/EterLib/
-// 2. Replace YOUR_SECRET_API_PATH, YOUR_CUSTOMER_API_KEY, YOUR_USER_AGENT, and YOUR_LICENSE_KEY with values from GateGuard.
+// 1. Copy include/GateGuard.hpp into client/Srcs/Client/EterLib/ and set GG_API_PATH, GG_CLIENT_KEY, GG_USER_AGENT at the top of GateGuard.hpp.
+// 2. Replace YOUR_LICENSE_KEY below with your GateGuard license key.
 // 3. In pack/serverinfo.py you can remove your real server IP and put a placeholder like 8.8.8.8.
 
-#define GG_API_PATH   "/YOUR_SECRET_API_PATH"
-#define GG_CLIENT_KEY "YOUR_CUSTOMER_API_KEY"
-#define GG_USER_AGENT "YOUR_USER_AGENT"
 #include "GateGuard.hpp"
 #define GATEGUARD_LICENSE "YOUR_LICENSE_KEY"
 
